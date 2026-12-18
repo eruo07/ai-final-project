@@ -9,6 +9,7 @@
     13주차의 첫 번째 일입니다. 고치기 전에 「명세」부터 복원하세요.
 """
 import csv
+from pathlib import Path
 
 import config
 
@@ -16,10 +17,24 @@ import config
 def 읽기(경로):
     """CSV 파일을 읽어 사전 목록으로 돌려준다."""
     행들 = []
-    with open(경로, encoding="utf-8") as f:
+    경로 = Path(경로)
+    if not 경로.is_absolute():
+        경로 = Path(__file__).resolve().parent / 경로
+    if not 경로.is_file():
+        raise FileNotFoundError("CSV 파일을 찾을 수 없습니다: %s" % 경로)
+    with 경로.open("r", encoding="utf-8") as f:
         for 행 in csv.DictReader(f):
             행들.append(행)
     return 행들
+
+
+def 빈_수치_행_수(행들, 설정):
+    """수치 열이 비어 있는 행의 수를 돌려준다."""
+    수치열 = 설정["수치열"]
+    return sum(
+        1 for 행 in 행들
+        if 행[수치열] is None or 행[수치열].strip() == ""
+    )
 
 
 def 정제(행들, 설정):
@@ -74,6 +89,27 @@ def 표_찍기(제목, 표, 단위):
         print("  %-12s %10s %s" % (분류, format(표[분류], ","), 단위))
 
 
+def 집계결과_저장하기(결과, 남김, 설정):
+    """분석 결과를 입력 CSV 옆의 새 CSV 파일로 저장한다."""
+    입력경로 = Path(설정["파일"])
+    if not 입력경로.is_absolute():
+        입력경로 = Path(__file__).resolve().parent / 입력경로
+    출력경로 = 입력경로.with_name("%s_집계결과.csv" % 입력경로.stem)
+
+    with 출력경로.open("w", encoding="utf-8-sig", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["구분", "분류", "합계", "건수", "최댓값", "평균"])
+        for 분류, (합계, 건수, 최댓값) in 결과.items():
+            writer.writerow(["분류별", 분류, 합계, 건수, 최댓값, ""])
+
+        전체합 = sum(값 for 날짜, 분류, 값 in 남김)
+        전체최댓값 = max((값 for 날짜, 분류, 값 in 남김), default="")
+        전체평균 = "%.1f" % (전체합 / len(남김)) if 남김 else ""
+        writer.writerow(["전체", "", 전체합, len(남김), 전체최댓값, 전체평균])
+
+    return 출력경로
+
+
 def 분석하고_출력하기(남김, 설정):
     """분류별 합계 · 건수 · 최댓값과 전체 평균을 화면에 찍는다."""
     단위 = 설정["단위"]
@@ -100,6 +136,9 @@ def 분석하고_출력하기(남김, 설정):
     else:
         print("전체 평균: 분석할 행이 없습니다")
 
+    출력경로 = 집계결과_저장하기(결과, 남김, 설정)
+    print("집계 결과 저장: %s" % 출력경로)
+
 
 def main():
     설정 = config.설정()
@@ -107,6 +146,7 @@ def main():
 
     행들 = 읽기(설정["파일"])
     print("읽은 행 수: %d" % len(행들))
+    print("수치가 비어 있는 행 수: %d" % 빈_수치_행_수(행들, 설정))
 
     남김, 버림 = 정제(행들, 설정)
     print("분석할 행 수: %d" % len(남김))
